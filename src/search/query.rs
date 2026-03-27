@@ -3,10 +3,19 @@ use std::collections::{HashMap, HashSet};
 
 use crate::indexer::inverted_index::{InvertedIndex, tokenize};
 use crate::storage::db::PageData;
+use serde_json::json;
 
 pub fn search_query(query: &str, index: &InvertedIndex, pages: &[PageData]) -> Vec<String> {
     let tokens = tokenize(query);
     if tokens.is_empty() {
+        // #region agent log
+        crate::debug_log::log_ndjson(
+            "H3_empty_query_tokens",
+            "src/search/query.rs",
+            "Tokenized query produced no tokens",
+            json!({ "query": query }),
+        );
+        // #endregion agent log
         return Vec::new();
     }
 
@@ -15,6 +24,14 @@ pub fn search_query(query: &str, index: &InvertedIndex, pages: &[PageData]) -> V
 
     for token in &tokens {
         let Some(postings) = index.postings.get(token) else {
+            // #region agent log
+            crate::debug_log::log_ndjson(
+                "H3_missing_token_in_index",
+                "src/search/query.rs",
+                "Query token not present in inverted index",
+                json!({ "token": token }),
+            );
+            // #endregion agent log
             return Vec::new();
         };
 

@@ -1,6 +1,7 @@
 use anyhow::Result;
 use scraper::{Html, Selector};
 use url::Url;
+use serde_json::json;
 
 pub struct ParsedPage {
     pub title: String,
@@ -28,6 +29,17 @@ pub fn extract_page(base_url: &Url, html: &str) -> Result<ParsedPage> {
         .collect::<Vec<_>>();
 
     let content = paragraphs.join(" ");
+
+    if content.trim().is_empty() {
+        // #region agent log
+        crate::debug_log::log_ndjson(
+            "H4_empty_content",
+            "src/crawler/parser.rs",
+            "Extracted empty page content (no <p> text)",
+            json!({ "url": base_url.as_str(), "title": title }),
+        );
+        // #endregion agent log
+    }
 
     let mut links = Vec::new();
     for anchor in document.select(&a_selector) {

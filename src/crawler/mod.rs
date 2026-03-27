@@ -10,6 +10,7 @@ use reqwest::Client;
 use tokio::sync::Mutex;
 use tokio::time::sleep;
 use url::Url;
+use serde_json::json;
 
 use crate::storage::db::PageData;
 
@@ -86,22 +87,34 @@ pub async fn crawl_site(seed_url: &str, config: CrawlConfig) -> Result<Vec<PageD
                         continue;
                     }
 
-                    if let Ok((page, links)) = process_result {
-                        state.pages.push(page);
+                    match process_result {
+                        Ok((page, links)) => {
+                            state.pages.push(page);
 
-                        if depth < config.max_depth {
-                            for link in links {
-                                if state.pages.len() + state.queue.len() >= config.max_pages {
-                                    break;
-                                }
+                            if depth < config.max_depth {
+                                for link in links {
+                                    if state.pages.len() + state.queue.len() >= config.max_pages {
+                                        break;
+                                    }
 
-                                let as_string = link.to_string();
-                                if state.visited.insert(as_string) {
-                                    state.queue.push_back((link, depth + 1));
+                                    let as_string = link.to_string();
+                                    if state.visited.insert(as_string) {
+                                        state.queue.push_back((link, depth + 1));
+                                    }
                                 }
                             }
                         }
-                    }
+                        Err(e) => {
+                            // #region agent log
+                            crate::debug_log::log_ndjson(
+                                "H1_crawl_page_error",
+                                "src/crawler/mod.rs",
+                                "process_one_page failed",
+                                json!({ "url": url.as_str(), "depth": depth, "error": e.to_string() }),
+                            );
+                            // #endregion agent log
+                        }
+                    };
                 }
 
                 sleep(Duration::from_millis(config.rate_limit_ms)).await;
@@ -117,8 +130,24 @@ pub async fn crawl_site(seed_url: &str, config: CrawlConfig) -> Result<Vec<PageD
 
     let final_state = state.lock().await;
     if final_state.pages.is_empty() {
+        // #region agent log
+        crate::debug_log::log_ndjson(
+            "H1_crawl_zero_pages",
+            "src/crawler/mod.rs",
+            "Crawl finished with 0 pages",
+            json!({ "max_pages": config.max_pages }),
+        );
+        // #endregion agent log
         return Err(anyhow!("No pages crawled. Check seed URL and network access."));
     }
+    // #region agent log
+    crate::debug_log::log_ndjson(
+        "H1_crawl_complete",
+        "src/crawler/mod.rs",
+        "Crawl finished successfully",
+        json!({ "pages": final_state.pages.len() }),
+    );
+    // #endregion agent log
     Ok(final_state.pages.clone())
 }
 

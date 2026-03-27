@@ -1,10 +1,12 @@
 mod crawler;
 mod indexer;
+mod debug_log;
 mod search;
 mod storage;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
+use serde_json::json;
 use crawler::{CrawlConfig, crawl_site};
 use indexer::inverted_index::InvertedIndex;
 use search::query::search_query;
@@ -59,13 +61,50 @@ async fn main() -> Result<()> {
                 rate_limit_ms,
                 max_pages,
             };
-            let pages = crawl_site(&seed_url, config).await?;
-            save_pages(&output, &pages)?;
+            let pages = match crawl_site(&seed_url, config).await {
+                Ok(p) => p,
+                Err(e) => {
+                    // #region agent log
+                    crate::debug_log::log_ndjson(
+                        "H1_crawl_zero_pages",
+                        "src/main.rs",
+                        "crawl_site returned error",
+                        json!({ "seed_url": seed_url, "error": e.to_string() }),
+                    );
+                    // #endregion agent log
+                    return Err(e);
+                }
+            };
+
+            if let Err(e) = save_pages(&output, &pages) {
+                // #region agent log
+                crate::debug_log::log_ndjson(
+                    "H5_storage_io",
+                    "src/main.rs",
+                    "save_pages failed",
+                    json!({ "output": output, "error": e.to_string() }),
+                );
+                // #endregion agent log
+                return Err(e);
+            }
             println!("Crawled {} pages", pages.len());
             println!("Stored crawl data in {}", output);
         }
         Commands::Search { query, input } => {
-            let pages = load_pages(&input)?;
+            let pages = match load_pages(&input) {
+                Ok(p) => p,
+                Err(e) => {
+                    // #region agent log
+                    crate::debug_log::log_ndjson(
+                        "H5_storage_io",
+                        "src/main.rs",
+                        "load_pages failed",
+                        json!({ "input": input, "error": e.to_string() }),
+                    );
+                    // #endregion agent log
+                    return Err(e);
+                }
+            };
             let index = InvertedIndex::build(&pages);
             let results = search_query(&query, &index, &pages);
 
